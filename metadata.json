@@ -1,0 +1,6 @@
+{
+  "name": "Zoviyo",
+  "description": "End-to-end encrypted private chats, group chats, admin channels, media sharing, secret passcode vault, and owner safety moderation.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,744 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // GLOBAL SAFETY NET (Default Deny)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // PHASE 3: HARDENED GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'dgope645@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSelf(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function isNotSuspended() {
+      return isBootstrappedOwner() || (
+        !exists(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/publicProfiles/$(request.auth.uid)).data.status != 'suspended'
+      );
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Pillar 2: Anti-Update-Gap)
+    // =========================================================================
+
+    function isValidPublicProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'username', 'photoDataUrl', 'avatarColor', 'bio',
+          'publicKeyX', 'publicKeyY', 'safetyFingerprint', 'roleLabel', 'status',
+          'warningCount', 'warningNote', 'isOnline', 'acceptedSafetyPolicy',
+          'lastSeenAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'username', 'photoDataUrl', 'avatarColor', 'bio',
+          'publicKeyX', 'publicKeyY', 'safetyFingerprint', 'roleLabel', 'status',
+          'warningCount', 'warningNote', 'isOnline', 'acceptedSafetyPolicy',
+          'lastSeenAt', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 32 && data.username.matches('^[a-z0-9_\\.]+$')
+        && data.photoDataUrl is string && data.photoDataUrl.size() <= 180000
+        && data.avatarColor is string && data.avatarColor.size() <= 32
+        && data.bio is string && data.bio.size() <= 160
+        && data.publicKeyX is string && data.publicKeyX.size() <= 120
+        && data.publicKeyY is string && data.publicKeyY.size() <= 120
+        && data.safetyFingerprint is string && data.safetyFingerprint.size() <= 64
+        && data.roleLabel is string && data.roleLabel in ['owner', 'admin', 'member']
+        && data.status is string && data.status in ['active', 'warned', 'suspended']
+        && data.warningCount is number && data.warningCount >= 0 && data.warningCount <= 100
+        && data.warningNote is string && data.warningNote.size() <= 300
+        && data.isOnline is bool
+        && data.acceptedSafetyPolicy is bool
+        && data.lastSeenAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserVault(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'email', 'secretCodeHash', 'secretCodeSalt',
+          'encryptedPrivateKey', 'privateKeyIv', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'email', 'secretCodeHash', 'secretCodeSalt',
+          'encryptedPrivateKey', 'privateKeyIv', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.secretCodeHash is string && data.secretCodeHash.size() >= 32 && data.secretCodeHash.size() <= 128
+        && data.secretCodeSalt is string && data.secretCodeSalt.size() >= 16 && data.secretCodeSalt.size() <= 64
+        && data.encryptedPrivateKey is string && data.encryptedPrivateKey.size() >= 1 && data.encryptedPrivateKey.size() <= 2048
+        && data.privateKeyIv is string && data.privateKeyIv.size() >= 8 && data.privateKeyIv.size() <= 64
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data, userId) {
+      return data.keys().hasAll(['uid', 'role', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'role', 'grantedBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.role is string && data.role in ['owner', 'admin']
+        && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatRoom(data, chatId) {
+      return data.keys().hasAll([
+          'chatId', 'type', 'title', 'description', 'avatarColor', 'photoDataUrl',
+          'creatorId', 'isPublic', 'participantA', 'participantB', 'memberCount',
+          'lastMessagePreview', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'chatId', 'type', 'title', 'description', 'avatarColor', 'photoDataUrl',
+          'creatorId', 'isPublic', 'participantA', 'participantB', 'memberCount',
+          'lastMessagePreview', 'lastMessageAt', 'createdAt', 'updatedAt'
+        ])
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && data.type is string && data.type in ['private', 'group', 'channel']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 240
+        && data.avatarColor is string && data.avatarColor.size() <= 32
+        && data.photoDataUrl is string && data.photoDataUrl.size() <= 180000
+        && data.creatorId is string && isValidId(data.creatorId)
+        && data.isPublic is bool
+        && data.participantA is string && data.participantA.size() <= 128
+        && data.participantB is string && data.participantB.size() <= 128
+        && data.memberCount is number && data.memberCount >= 0 && data.memberCount <= 100000
+        && data.lastMessagePreview is string && data.lastMessagePreview.size() <= 160
+        && data.lastMessageAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMember(data, chatId, memberId) {
+      return data.keys().hasAll([
+          'uid', 'chatId', 'role', 'wrappedRoomKey', 'wrappedKeyIv',
+          'keySenderUid', 'addedBy', 'joinedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'chatId', 'role', 'wrappedRoomKey', 'wrappedKeyIv',
+          'keySenderUid', 'addedBy', 'joinedAt'
+        ])
+        && data.uid is string && data.uid == memberId && isValidId(data.uid)
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && data.role is string && data.role in ['owner', 'admin', 'member']
+        && data.wrappedRoomKey is string && data.wrappedRoomKey.size() <= 512
+        && data.wrappedKeyIv is string && data.wrappedKeyIv.size() <= 64
+        && data.keySenderUid is string && data.keySenderUid.size() <= 128
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidUserChatRef(data, userId, chatId) {
+      return data.keys().hasAll([
+          'uid', 'chatId', 'type', 'peerUid', 'title', 'addedBy', 'lastMessageAt', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'chatId', 'type', 'peerUid', 'title', 'addedBy', 'lastMessageAt', 'createdAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && data.type is string && data.type in ['private', 'group', 'channel']
+        && data.peerUid is string && data.peerUid.size() <= 128
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.addedBy is string && isValidId(data.addedBy)
+        && data.lastMessageAt is timestamp
+        && data.createdAt is timestamp;
+    }
+
+    function isValidChatMessage(data, chatId) {
+      return data.keys().hasAll([
+          'chatId', 'senderId', 'senderName', 'senderRole', 'type',
+          'isEncrypted', 'ciphertext', 'iv', 'mediaId', 'mediaMime',
+          'mediaName', 'deletedByOwner', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'chatId', 'senderId', 'senderName', 'senderRole', 'type',
+          'isEncrypted', 'ciphertext', 'iv', 'mediaId', 'mediaMime',
+          'mediaName', 'deletedByOwner', 'createdAt', 'updatedAt'
+        ])
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60
+        && data.senderRole is string && data.senderRole in ['owner', 'admin', 'member']
+        && data.type is string && data.type in ['text', 'image', 'video', 'system']
+        && data.isEncrypted is bool
+        && data.ciphertext is string && data.ciphertext.size() <= 8000
+        && data.iv is string && data.iv.size() <= 64
+        && data.mediaId is string && data.mediaId.size() <= 128
+        && data.mediaMime is string && data.mediaMime.size() <= 64
+        && data.mediaName is string && data.mediaName.size() <= 120
+        && data.deletedByOwner is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChatMedia(data, chatId) {
+      return data.keys().hasAll([
+          'chatId', 'senderId', 'isEncrypted', 'iv', 'data',
+          'mimeType', 'fileName', 'sizeBytes', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'chatId', 'senderId', 'isEncrypted', 'iv', 'data',
+          'mimeType', 'fileName', 'sizeBytes', 'createdAt'
+        ])
+        && data.chatId is string && data.chatId == chatId && isValidId(data.chatId)
+        && data.senderId is string && isValidId(data.senderId)
+        && data.isEncrypted is bool
+        && data.iv is string && data.iv.size() <= 64
+        && data.data is string && data.data.size() >= 1 && data.data.size() <= 780000
+        && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 64
+        && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 120
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 800000
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSafetyReport(data) {
+      return data.keys().hasAll([
+          'reporterId', 'reporterName', 'reportedUserId', 'reportedUserName',
+          'chatId', 'messageId', 'category', 'reason', 'evidenceText',
+          'status', 'resolutionNote', 'resolvedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'reporterId', 'reporterName', 'reportedUserId', 'reportedUserName',
+          'chatId', 'messageId', 'category', 'reason', 'evidenceText',
+          'status', 'resolutionNote', 'resolvedBy', 'createdAt', 'updatedAt'
+        ])
+        && data.reporterId is string && isValidId(data.reporterId)
+        && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 60
+        && data.reportedUserId is string && isValidId(data.reportedUserId)
+        && data.reportedUserName is string && data.reportedUserName.size() >= 1 && data.reportedUserName.size() <= 60
+        && data.chatId is string && isValidId(data.chatId)
+        && data.messageId is string && data.messageId.size() <= 128
+        && data.category is string && data.category in ['illegal_activity', 'scam_fraud', 'harassment', 'malware_phishing', 'other']
+        && data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 500
+        && data.evidenceText is string && data.evidenceText.size() <= 2000
+        && data.status is string && data.status in ['open', 'warned', 'deleted', 'banned', 'dismissed']
+        && data.resolutionNote is string && data.resolutionNote.size() <= 500
+        && data.resolvedBy is string && data.resolvedBy.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidModerationLog(data) {
+      return data.keys().hasAll(['actorId', 'actorName', 'action', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['actorId', 'actorName', 'action', 'targetId', 'summary', 'createdAt'])
+        && data.actorId is string && isValidId(data.actorId)
+        && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 60
+        && data.action is string && data.action in [
+          'delete_message', 'delete_chat', 'warn_user', 'suspend_user',
+          'restore_user', 'promote_admin', 'demote_admin', 'dismiss_report'
+        ]
+        && data.targetId is string && data.targetId.size() >= 1 && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 300
+        && data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // COLLECTION: /publicProfiles/{userId} (Non-PII Directory)
+    // =========================================================================
+    match /publicProfiles/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId);
+      allow list: if isVerifiedUser() && (
+        existing().acceptedSafetyPolicy == true ||
+        existing().uid == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isSelf(userId)
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().warningCount == 0
+        && incoming().warningNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastSeenAt == request.time
+        && (
+          (isBootstrappedOwner() && incoming().roleLabel == 'owner') ||
+          (!isBootstrappedOwner() && incoming().roleLabel == 'member')
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidPublicProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Self profile & presence update (cannot alter RBAC/moderation fields)
+          (
+            isSelf(userId)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'username', 'photoDataUrl', 'avatarColor', 'bio',
+              'publicKeyX', 'publicKeyY', 'safetyFingerprint', 'isOnline',
+              'acceptedSafetyPolicy', 'lastSeenAt', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Owner / Admin moderation update (warn, suspend, restore, roleLabel)
+          (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'roleLabel', 'status', 'warningCount', 'warningNote', 'updatedAt'
+            ])
+          )
+        );
+
+      allow delete: if isBootstrappedOwner() && isValidId(userId);
+    }
+
+    // =========================================================================
+    // COLLECTION: /userVaults/{userId} (Strictly Private PII & E2EE Keys)
+    // =========================================================================
+    match /userVaults/{userId} {
+      allow get: if isSelf(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isSelf(userId)
+        && isValidId(userId)
+        && isValidUserVault(incoming(), userId)
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSelf(userId)
+        && isValidId(userId)
+        && isValidUserVault(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'secretCodeHash', 'secretCodeSalt', 'encryptedPrivateKey', 'privateKeyIv', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // COLLECTION: /admins/{userId} (Trusted RBAC Registry)
+    // =========================================================================
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isBootstrappedOwner()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isBootstrappedOwner()
+        && isValidId(userId)
+        && isValidAdminRecord(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt']);
+
+      allow delete: if isBootstrappedOwner() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    // =========================================================================
+    // COLLECTION: /chats/{chatId} (Rooms + Master Gate Subcollections)
+    // =========================================================================
+    match /chats/{chatId} {
+      function isRoomMember() {
+        return exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid));
+      }
+
+      function isRoomAdmin() {
+        return isAdmin() || (
+          isRoomMember() &&
+          get(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid)).data.role in ['owner', 'admin']
+        );
+      }
+
+      allow get: if isVerifiedUser() && isValidId(chatId) && (
+        existing().isPublic == true ||
+        existing().participantA == request.auth.uid ||
+        existing().participantB == request.auth.uid ||
+        isRoomMember() ||
+        isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        existing().isPublic == true ||
+        existing().participantA == request.auth.uid ||
+        existing().participantB == request.auth.uid ||
+        isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChatRoom(incoming(), chatId)
+        && incoming().creatorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().lastMessageAt == request.time
+        && isNotSuspended()
+        && (
+          // Channels can only be created by Owner/Admin
+          (incoming().type == 'channel' && incoming().isPublic == true && isAdmin()) ||
+          // Private chats require both participantA and participantB with caller as one of them
+          (
+            incoming().type == 'private'
+            && incoming().isPublic == false
+            && incoming().participantA != ''
+            && incoming().participantB != ''
+            && (incoming().participantA == request.auth.uid || incoming().participantB == request.auth.uid)
+          ) ||
+          // Group chats created by any active user
+          (incoming().type == 'group')
+        );
+
+      allow update: if isVerifiedUser()
+        && isValidId(chatId)
+        && isValidChatRoom(incoming(), chatId)
+        && incoming().chatId == existing().chatId
+        && incoming().type == existing().type
+        && incoming().creatorId == existing().creatorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Member sending a message updates lastMessagePreview & lastMessageAt
+          (
+            isNotSuspended()
+            && (
+              (existing().type == 'channel' && isAdmin()) ||
+              (existing().type != 'channel' && (isRoomMember() || isAdmin()))
+            )
+            && incoming().diff(existing()).affectedKeys().hasOnly(['lastMessagePreview', 'lastMessageAt', 'updatedAt'])
+            && incoming().lastMessageAt == request.time
+          )
+          ||
+          // Action 2: Room Admin / App Admin updates group metadata or member count
+          (
+            isRoomAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'description', 'avatarColor', 'photoDataUrl', 'memberCount', 'updatedAt'
+            ])
+          )
+          ||
+          // Action 3: Joining a public group increments memberCount
+          (
+            existing().isPublic == true
+            && existing().type == 'group'
+            && isNotSuspended()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['memberCount', 'updatedAt'])
+            && incoming().memberCount == existing().memberCount + 1
+          )
+        );
+
+      // Owner / Admin can delete ANY chat room across the platform
+      allow delete: if isVerifiedUser() && isValidId(chatId) && (
+        isAdmin() ||
+        existing().creatorId == request.auth.uid
+      );
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /chats/{chatId}/members/{memberId}
+      // -----------------------------------------------------------------------
+      match /members/{memberId} {
+        allow get: if isVerifiedUser() && isValidId(chatId) && isValidId(memberId) && (
+          request.auth.uid == memberId ||
+          isRoomMember() ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true ||
+          isAdmin()
+        );
+
+        allow list: if isVerifiedUser() && (
+          isRoomMember() ||
+          get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true ||
+          isAdmin()
+        );
+
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(memberId)
+          && isValidChatMember(incoming(), chatId, memberId)
+          && incoming().addedBy == request.auth.uid
+          && incoming().joinedAt == request.time
+          && isNotSuspended()
+          && existsAfter(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            // Chat creator adding initial members during atomic room creation
+            getAfter(/databases/$(database)/documents/chats/$(chatId)).data.creatorId == request.auth.uid ||
+            // Existing room admin or app admin adding a member
+            isRoomAdmin() ||
+            // User self-joining a public group or channel as a standard member
+            (
+              request.auth.uid == memberId
+              && incoming().role == 'member'
+              && get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true
+            )
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(memberId)
+          && isValidChatMember(incoming(), chatId, memberId)
+          && incoming().uid == existing().uid
+          && incoming().chatId == existing().chatId
+          && incoming().joinedAt == existing().joinedAt
+          && (
+            (
+              isRoomAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'wrappedRoomKey', 'wrappedKeyIv', 'keySenderUid'])
+            )
+            ||
+            (
+              request.auth.uid == memberId
+              && incoming().diff(existing()).affectedKeys().hasOnly(['wrappedRoomKey', 'wrappedKeyIv', 'keySenderUid'])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(chatId) && isValidId(memberId) && (
+          isRoomAdmin() ||
+          request.auth.uid == memberId
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /chats/{chatId}/messages/{messageId}
+      // -----------------------------------------------------------------------
+      match /messages/{messageId} {
+        allow get: if isVerifiedUser() && isValidId(chatId) && isValidId(messageId)
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true ||
+            isRoomMember() ||
+            isAdmin()
+          );
+
+        allow list: if isVerifiedUser()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true ||
+            isRoomMember() ||
+            isAdmin()
+          );
+
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), chatId)
+          && incoming().senderId == request.auth.uid
+          && incoming().deletedByOwner == false
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isNotSuspended()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            (isBootstrappedOwner() && incoming().senderRole in ['owner', 'admin', 'member']) ||
+            (isAdmin() && incoming().senderRole in ['admin', 'member']) ||
+            (!isAdmin() && incoming().senderRole == 'member')
+          )
+          && (
+            // Admin Channel: ONLY Owner / Admin can broadcast
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'channel' && isAdmin()) ||
+            // Private & Group chats: active member or Admin
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.type != 'channel' && (isRoomMember() || isAdmin()))
+          );
+
+        allow update: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(messageId)
+          && isValidChatMessage(incoming(), chatId)
+          && incoming().chatId == existing().chatId
+          && incoming().senderId == existing().senderId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && isAdmin()
+          && incoming().diff(existing()).affectedKeys().hasOnly(['deletedByOwner', 'ciphertext', 'iv', 'isEncrypted', 'mediaId', 'updatedAt']);
+
+        // Owner/Admin can delete ANY message; sender can delete their own message
+        allow delete: if isVerifiedUser() && isValidId(chatId) && isValidId(messageId) && (
+          isAdmin() ||
+          existing().senderId == request.auth.uid
+        );
+      }
+
+      // -----------------------------------------------------------------------
+      // SUBCOLLECTION: /chats/{chatId}/media/{mediaId}
+      // -----------------------------------------------------------------------
+      match /media/{mediaId} {
+        allow get: if isVerifiedUser() && isValidId(chatId) && isValidId(mediaId)
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            get(/databases/$(database)/documents/chats/$(chatId)).data.isPublic == true ||
+            isRoomMember() ||
+            isAdmin()
+          );
+
+        allow list: if isAdmin() && exists(/databases/$(database)/documents/chats/$(chatId));
+
+        allow create: if isVerifiedUser()
+          && isValidId(chatId)
+          && isValidId(mediaId)
+          && isValidChatMedia(incoming(), chatId)
+          && incoming().senderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && isNotSuspended()
+          && exists(/databases/$(database)/documents/chats/$(chatId))
+          && (
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.type == 'channel' && isAdmin()) ||
+            (get(/databases/$(database)/documents/chats/$(chatId)).data.type != 'channel' && (isRoomMember() || isAdmin()))
+          );
+
+        allow update: if false;
+
+        allow delete: if isVerifiedUser() && isValidId(chatId) && isValidId(mediaId) && (
+          isAdmin() ||
+          existing().senderId == request.auth.uid
+        );
+      }
+    }
+
+    // =========================================================================
+    // COLLECTION: /userChats/{userId}/rooms/{chatId} (Inbox Pointers)
+    // =========================================================================
+    match /userChats/{userId}/rooms/{chatId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && isValidId(chatId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        request.auth.uid == userId || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(chatId)
+        && isValidUserChatRef(incoming(), userId, chatId)
+        && incoming().addedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().lastMessageAt == request.time
+        && isNotSuspended()
+        && existsAfter(/databases/$(database)/documents/chats/$(chatId)/members/$(userId));
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidId(chatId)
+        && isValidUserChatRef(incoming(), userId, chatId)
+        && incoming().uid == existing().uid
+        && incoming().chatId == existing().chatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().lastMessageAt == request.time
+        && (
+          request.auth.uid == userId ||
+          isAdmin() ||
+          exists(/databases/$(database)/documents/chats/$(chatId)/members/$(request.auth.uid))
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'lastMessageAt']);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(chatId) && (
+        request.auth.uid == userId || isAdmin()
+      );
+    }
+
+    // =========================================================================
+    // COLLECTION: /reports/{reportId} (Illegal Activity & Safety Reports)
+    // =========================================================================
+    match /reports/{reportId} {
+      allow get: if isVerifiedUser() && isValidId(reportId) && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+
+      allow list: if isVerifiedUser() && (
+        existing().reporterId == request.auth.uid || isAdmin()
+      );
+
+      allow create: if isVerifiedUser()
+        && isValidId(reportId)
+        && isValidSafetyReport(incoming())
+        && incoming().reporterId == request.auth.uid
+        && incoming().status == 'open'
+        && incoming().resolutionNote == ''
+        && incoming().resolvedBy == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/chats/$(incoming().chatId));
+
+      allow update: if isAdmin()
+        && isValidId(reportId)
+        && isValidSafetyReport(incoming())
+        && incoming().reporterId == existing().reporterId
+        && incoming().reportedUserId == existing().reportedUserId
+        && incoming().chatId == existing().chatId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().status == 'open' || isBootstrappedOwner())
+        && incoming().resolvedBy == request.auth.uid
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'resolutionNote', 'resolvedBy', 'updatedAt']);
+
+      allow delete: if isBootstrappedOwner() && isValidId(reportId);
+    }
+
+    // =========================================================================
+    // COLLECTION: /auditLogs/{logId} (Immutable Owner/Admin Moderation Log)
+    // =========================================================================
+    match /auditLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(logId)
+        && isValidModerationLog(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // STARTUP CONNECTION CHECK: /test/connection
+    // =========================================================================
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}

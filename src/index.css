@@ -1,0 +1,76 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --zoviyo-canvas: #FAF8F7;
+    --zoviyo-surface: #FFFFFF;
+    --zoviyo-bubble-in: #F1ECEA;
+    --zoviyo-border: #ECE5E2;
+    --zoviyo-ink: #1D1719;
+    --zoviyo-muted: #6E6267;
+    --zoviyo-coral: #FF7849;
+    --zoviyo-rose: #F53A6C;
+  }
+
+  html, body, #root {
+    height: 100%;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--zoviyo-canvas);
+    color: var(--zoviyo-ink);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Outfit', 'Plus Jakarta Sans', sans-serif;
+  }
+
+  .font-mono-code {
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.zoviyo-gradient {
+  background: linear-gradient(135deg, #FF7B47 0%, #FF585E 52%, #F4376D 100%);
+}
+
+.zoviyo-gradient-horizontal {
+  background: linear-gradient(90deg, #FF7B47 0%, #FF585E 55%, #F4376D 100%);
+}
+
+.zoviyo-bubble-out {
+  background: linear-gradient(135deg, #FF7550 0%, #F53D6B 100%);
+}
+
+.zoviyo-text-gradient {
+  background: linear-gradient(135deg, #FF7448 0%, #F4376D 100%);
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Subtle warm scrollbars on desktop */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(110, 98, 103, 0.2);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(110, 98, 103, 0.35);
+}
+
+.pb-safe {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+}

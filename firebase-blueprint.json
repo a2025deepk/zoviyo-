@@ -1,0 +1,324 @@
+{
+  "entities": {
+    "PublicProfile": {
+      "title": "PublicProfile",
+      "description": "Publicly discoverable non-PII user profile including profile image, online status, and E2EE public key coordinates.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "username": { "type": "string", "minLength": 2, "maxLength": 32, "pattern": "^[a-z0-9_\\.]+$" },
+        "photoDataUrl": { "type": "string", "maxLength": 180000 },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "bio": { "type": "string", "maxLength": 160 },
+        "publicKeyX": { "type": "string", "maxLength": 120 },
+        "publicKeyY": { "type": "string", "maxLength": 120 },
+        "safetyFingerprint": { "type": "string", "maxLength": 64 },
+        "roleLabel": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "status": { "type": "string", "enum": ["active", "warned", "suspended"] },
+        "warningCount": { "type": "number" },
+        "warningNote": { "type": "string", "maxLength": 300 },
+        "isOnline": { "type": "boolean" },
+        "acceptedSafetyPolicy": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "username",
+        "photoDataUrl",
+        "avatarColor",
+        "bio",
+        "publicKeyX",
+        "publicKeyY",
+        "safetyFingerprint",
+        "roleLabel",
+        "status",
+        "warningCount",
+        "warningNote",
+        "isOnline",
+        "acceptedSafetyPolicy",
+        "lastSeenAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserVault": {
+      "title": "UserVault",
+      "description": "Strictly private user vault isolating PII (email), hashed secret passcode, and passcode-encrypted E2EE private key.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "secretCodeHash": { "type": "string", "minLength": 32, "maxLength": 128 },
+        "secretCodeSalt": { "type": "string", "minLength": 16, "maxLength": 64 },
+        "encryptedPrivateKey": { "type": "string", "minLength": 1, "maxLength": 2048 },
+        "privateKeyIv": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "email",
+        "secretCodeHash",
+        "secretCodeSalt",
+        "encryptedPrivateKey",
+        "privateKeyIv",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Trusted server-enforced RBAC record granting owner or admin moderation privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin"] },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "role", "grantedBy", "createdAt", "updatedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Metadata for private encrypted 1-on-1 chats, encrypted group chats, and official admin channels.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["private", "group", "channel"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "avatarColor": { "type": "string", "maxLength": 32 },
+        "photoDataUrl": { "type": "string", "maxLength": 180000 },
+        "creatorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isPublic": { "type": "boolean" },
+        "participantA": { "type": "string", "maxLength": 128 },
+        "participantB": { "type": "string", "maxLength": 128 },
+        "memberCount": { "type": "number" },
+        "lastMessagePreview": { "type": "string", "maxLength": 160 },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chatId",
+        "type",
+        "title",
+        "description",
+        "avatarColor",
+        "photoDataUrl",
+        "creatorId",
+        "isPublic",
+        "participantA",
+        "participantB",
+        "memberCount",
+        "lastMessagePreview",
+        "lastMessageAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMember": {
+      "title": "ChatMember",
+      "description": "Master Gate membership record for a chat room, storing member role and per-member wrapped E2EE group key.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "role": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "wrappedRoomKey": { "type": "string", "maxLength": 512 },
+        "wrappedKeyIv": { "type": "string", "maxLength": 64 },
+        "keySenderUid": { "type": "string", "maxLength": 128 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "chatId",
+        "role",
+        "wrappedRoomKey",
+        "wrappedKeyIv",
+        "keySenderUid",
+        "addedBy",
+        "joinedAt"
+      ]
+    },
+    "UserChatRef": {
+      "title": "UserChatRef",
+      "description": "User inbox pointer enabling secure, quota-efficient listing of a user's joined chats without unbounded arrays.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["private", "group", "channel"] },
+        "peerUid": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "addedBy": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lastMessageAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "chatId", "type", "peerUid", "title", "addedBy", "lastMessageAt", "createdAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Individual message in a chat room. Private and group messages store AES-256-GCM ciphertext; admin channels store announcements.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "senderRole": { "type": "string", "enum": ["owner", "admin", "member"] },
+        "type": { "type": "string", "enum": ["text", "image", "video", "system"] },
+        "isEncrypted": { "type": "boolean" },
+        "ciphertext": { "type": "string", "maxLength": 8000 },
+        "iv": { "type": "string", "maxLength": 64 },
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "mediaMime": { "type": "string", "maxLength": 64 },
+        "mediaName": { "type": "string", "maxLength": 120 },
+        "deletedByOwner": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chatId",
+        "senderId",
+        "senderName",
+        "senderRole",
+        "type",
+        "isEncrypted",
+        "ciphertext",
+        "iv",
+        "mediaId",
+        "mediaMime",
+        "mediaName",
+        "deletedByOwner",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMedia": {
+      "title": "ChatMedia",
+      "description": "Compressed image or short video attachment payload stored separately from message feed for fast sync and E2EE support.",
+      "type": "object",
+      "properties": {
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "isEncrypted": { "type": "boolean" },
+        "iv": { "type": "string", "maxLength": 64 },
+        "data": { "type": "string", "minLength": 1, "maxLength": 780000 },
+        "mimeType": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "chatId",
+        "senderId",
+        "isEncrypted",
+        "iv",
+        "data",
+        "mimeType",
+        "fileName",
+        "sizeBytes",
+        "createdAt"
+      ]
+    },
+    "SafetyReport": {
+      "title": "SafetyReport",
+      "description": "Illegal activity or policy violation report submitted by a user to the Owner/Admin moderation queue.",
+      "type": "object",
+      "properties": {
+        "reporterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reportedUserId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reportedUserName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "chatId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "messageId": { "type": "string", "maxLength": 128 },
+        "category": { "type": "string", "enum": ["illegal_activity", "scam_fraud", "harassment", "malware_phishing", "other"] },
+        "reason": { "type": "string", "minLength": 3, "maxLength": 500 },
+        "evidenceText": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["open", "warned", "deleted", "banned", "dismissed"] },
+        "resolutionNote": { "type": "string", "maxLength": 500 },
+        "resolvedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterId",
+        "reporterName",
+        "reportedUserId",
+        "reportedUserName",
+        "chatId",
+        "messageId",
+        "category",
+        "reason",
+        "evidenceText",
+        "status",
+        "resolutionNote",
+        "resolvedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ModerationLog": {
+      "title": "ModerationLog",
+      "description": "Immutable Owner/Admin moderation audit log tracking deletions, warnings, suspensions, and role changes.",
+      "type": "object",
+      "properties": {
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "action": { "type": "string", "enum": ["delete_message", "delete_chat", "warn_user", "suspend_user", "restore_user", "promote_admin", "demote_admin", "dismiss_report"] },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorId", "actorName", "action", "targetId", "summary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/publicProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/PublicProfile" },
+      "description": "Non-PII directory of Zoviyo members, profile avatars, online presence, and E2EE public keys."
+    },
+    "/userVaults/{userId}": {
+      "schema": { "$ref": "#/entities/UserVault" },
+      "description": "Private per-user vault storing email PII, hashed secret access code, and encrypted E2EE private key."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted RBAC registry of Owners and Admins."
+    },
+    "/chats/{chatId}": {
+      "schema": { "$ref": "#/entities/ChatRoom" },
+      "description": "Chat rooms (private DMs, encrypted groups, and official admin channels)."
+    },
+    "/chats/{chatId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/ChatMember" },
+      "description": "Master Gate membership subcollection storing member roles and wrapped group encryption keys."
+    },
+    "/chats/{chatId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time messages inside a chat room."
+    },
+    "/chats/{chatId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/ChatMedia" },
+      "description": "Encrypted/compressed image and short video payloads belonging to a chat room."
+    },
+    "/userChats/{userId}/rooms/{chatId}": {
+      "schema": { "$ref": "#/entities/UserChatRef" },
+      "description": "User-scoped inbox references to joined private and group chats."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/SafetyReport" },
+      "description": "Illegal activity and abuse reports reviewed by the Owner and Admins."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ModerationLog" },
+      "description": "Immutable Owner/Admin moderation audit trail."
+    }
+  }
+}
